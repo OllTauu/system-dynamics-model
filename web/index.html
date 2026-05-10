@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Системная динамика — модель хищник-жертва</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a4d5f;
+            margin-top: 0;
+            border-left: 5px solid #2c7da0;
+            padding-left: 20px;
+        }
+        .subtitle {
+            color: #555;
+            margin-bottom: 30px;
+        }
+        .dashboard {
+            display: flex;
+            gap: 30px;
+            flex-wrap: wrap;
+        }
+        .controls {
+            flex: 1;
+            min-width: 260px;
+            background: #f9fafc;
+            padding: 20px;
+            border-radius: 15px;
+            border: 1px solid #e0e4e8;
+        }
+        .charts {
+            flex: 3;
+            min-width: 550px;
+        }
+        .param {
+            margin-bottom: 20px;
+        }
+        .param label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 8px;
+            color: #1e4a6e;
+        }
+        .param input {
+            width: 100%;
+            cursor: pointer;
+            accent-color: #2c7da0;
+        }
+        .param span {
+            float: right;
+            color: #2c7da0;
+            font-weight: bold;
+        }
+        .kpis {
+            margin-top: 20px;
+            padding-top: 15px;
+            border-top: 1px solid #ccc;
+        }
+        .kpi-item {
+            background: #eef2f7;
+            margin: 8px 0;
+            padding: 8px 12px;
+            border-radius: 10px;
+            font-size: 14px;
+        }
+        .note {
+            font-size: 12px;
+            color: gray;
+            text-align: center;
+            margin-top: 40px;
+            border-top: 1px solid #eee;
+            padding-top: 15px;
+        }
+        .chart-container {
+            margin-bottom: 30px;
+        }
+        .chart-container h3 {
+            margin-bottom: 10px;
+            color: #1e4a6f;
+        }
+        canvas {
+            max-height: 380px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Системная динамика: модель Хищник – Жертва</h1>
+    <div class="subtitle">Интерактивная симуляция колебаний популяций (модель Лотки-Вольтерры)</div>
+
+    <div class="dashboard">
+        <div class="controls">
+            <h3>Параметры модели</h3>
+            <div class="param">
+                <label>Рождаемость жертв (a) <span id="a_val">0.40</span></label>
+                <input type="range" id="a_slider" min="0.1" max="1.0" step="0.01" value="0.40">
+            </div>
+            <div class="param">
+                <label>Эффективность охоты (b) <span id="b_val">0.020</span></label>
+                <input type="range" id="b_slider" min="0.005" max="0.05" step="0.001" value="0.020">
+            </div>
+            <div class="param">
+                <label>Смертность хищников (c) <span id="c_val">0.30</span></label>
+                <input type="range" id="c_slider" min="0.1" max="0.6" step="0.01" value="0.30">
+            </div>
+            <div class="param">
+                <label>Эффективность питания (d) <span id="d_val">0.010</span></label>
+                <input type="range" id="d_slider" min="0.005" max="0.025" step="0.001" value="0.010">
+            </div>
+            <div class="kpis">
+                <h3>Ключевые показатели</h3>
+                <div class="kpi-item">Равновесные жертвы: <strong id="eq_x">30.0</strong></div>
+                <div class="kpi-item">Равновесные хищники: <strong id="eq_y">20.0</strong></div>
+                <div class="kpi-item">Амплитуда жертв: <strong id="amp_x">—</strong></div>
+                <div class="kpi-item">Амплитуда хищников: <strong id="amp_y">—</strong></div>
+                <div class="kpi-item">Макс жертв / Мин жертв: <strong id="maxmin_x">—</strong></div>
+            </div>
+        </div>
+
+        <div class="charts">
+            <div class="chart-container">
+                <h3>Динамика численности во времени</h3>
+                <canvas id="timeChart"></canvas>
+            </div>
+            <div class="chart-container">
+                <h3>Фазовый портрет (жертвы vs хищники)</h3>
+                <canvas id="phaseChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="note">Проект по системной динамике | Модель Хищник-жертва | Циклические колебания и обратные связи</div>
+</div>
+
+<script>
+    let timeChartInstance = null;
+    let phaseChartInstance = null;
+
+    function solveLotkaVolterra(a, b, c, d, x0, y0, tStart, tEnd, steps) {
+        let dt = (tEnd - tStart) / steps;
+        let t = [];
+        let xArr = [];
+        let yArr = [];
+        let x = x0;
+        let y = y0;
+
+        for (let i = 0; i <= steps; i++) {
+            t.push(tStart + i * dt);
+            xArr.push(x);
+            yArr.push(y);
+
+            let k1x = (a * x - b * x * y) * dt;
+            let k1y = (-c * y + d * x * y) * dt;
+
+            let k2x = (a * (x + k1x/2) - b * (x + k1x/2) * (y + k1y/2)) * dt;
+            let k2y = (-c * (y + k1y/2) + d * (x + k1x/2) * (y + k1y/2)) * dt;
+
+            let k3x = (a * (x + k2x/2) - b * (x + k2x/2) * (y + k2y/2)) * dt;
+            let k3y = (-c * (y + k2y/2) + d * (x + k2x/2) * (y + k2y/2)) * dt;
+
+            let k4x = (a * (x + k3x) - b * (x + k3x) * (y + k3y)) * dt;
+            let k4y = (-c * (y + k3y) + d * (x + k3x) * (y + k3y)) * dt;
+
+            x = x + (k1x + 2*k2x + 2*k3x + k4x)/6;
+            y = y + (k1y + 2*k2y + 2*k3y + k4y)/6;
+            if (x < 0) x = 0;
+            if (y < 0) y = 0;
+        }
+        return {t, x: xArr, y: yArr};
+    }
+
+    function analyzeStableOscillations(xArr, yArr, skipFirst = 0.6) {
+        let startIdx = Math.floor(xArr.length * skipFirst);
+        let xStable = xArr.slice(startIdx);
+        let yStable = yArr.slice(startIdx);
+        let maxX = Math.max(...xStable);
+        let minX = Math.min(...xStable);
+        let maxY = Math.max(...yStable);
+        let minY = Math.min(...yStable);
+        let ampX = (maxX - minX) / 2;
+        let ampY = (maxY - minY) / 2;
+        return { maxX, minX, maxY, minY, ampX, ampY };
+    }
+
+    function updateModel() {
+        let a = parseFloat(document.getElementById('a_slider').value);
+        let b = parseFloat(document.getElementById('b_slider').value);
+        let c = parseFloat(document.getElementById('c_slider').value);
+        let d = parseFloat(document.getElementById('d_slider').value);
+
+        document.getElementById('a_val').innerText = a.toFixed(2);
+        document.getElementById('b_val').innerText = b.toFixed(3);
+        document.getElementById('c_val').innerText = c.toFixed(2);
+        document.getElementById('d_val').innerText = d.toFixed(3);
+
+        let x0 = 40;
+        let y0 = 9;
+        let tStart = 0;
+        let tEnd = 100;
+        let steps = 800;
+
+        let solution = solveLotkaVolterra(a, b, c, d, x0, y0, tStart, tEnd, steps);
+        let xData = solution.x;
+        let yData = solution.y;
+        let tData = solution.t;
+
+        let xEq = c / d;
+        let yEq = a / b;
+        document.getElementById('eq_x').innerText = xEq.toFixed(2);
+        document.getElementById('eq_y').innerText = yEq.toFixed(2);
+
+        let analysis = analyzeStableOscillations(xData, yData, 0.6);
+        document.getElementById('amp_x').innerText = analysis.ampX.toFixed(2);
+        document.getElementById('amp_y').innerText = analysis.ampY.toFixed(2);
+        document.getElementById('maxmin_x').innerHTML = analysis.maxX.toFixed(1) + ' / ' + analysis.minX.toFixed(1);
+
+        // График динамики
+        if (timeChartInstance) {
+            timeChartInstance.data.datasets[0].data = xData;
+            timeChartInstance.data.datasets[1].data = yData;
+            timeChartInstance.data.labels = tData.map(v => v.toFixed(1));
+            timeChartInstance.update();
+        } else {
+            let ctxTime = document.getElementById('timeChart').getContext('2d');
+            timeChartInstance = new Chart(ctxTime, {
+                type: 'line',
+                data: {
+                    labels: tData.map(v => v.toFixed(1)),
+                    datasets: [
+                        {
+                            label: 'Жертвы',
+                            data: xData,
+                            borderColor: '#2c7da0',
+                            backgroundColor: 'rgba(44,125,160,0.05)',
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            tension: 0.2,
+                            fill: true
+                        },
+                        {
+                            label: 'Хищники',
+                            data: yData,
+                            borderColor: '#d9534f',
+                            backgroundColor: 'rgba(217,83,79,0.05)',
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            tension: 0.2,
+                            fill: true
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        tooltip: { mode: 'index', intersect: false },
+                        legend: { position: 'top' }
+                    },
+                    scales: {
+                        x: { title: { display: true, text: 'Время' } },
+                        y: { title: { display: true, text: 'Численность' } }
+                    }
+                }
+            });
+        }
+
+        // Фазовый портрет
+        let phaseData = xData.map((x, idx) => ({ x: x, y: yData[idx] }));
+
+        if (phaseChartInstance) {
+            phaseChartInstance.data.datasets[0].data = phaseData;
+            phaseChartInstance.update();
+        } else {
+            let ctxPhase = document.getElementById('phaseChart').getContext('2d');
+            phaseChartInstance = new Chart(ctxPhase, {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: 'Фазовая траектория',
+                        data: phaseData,
+                        borderColor: '#2c5f8a',
+                        backgroundColor: 'rgba(44,95,138,0.3)',
+                        borderWidth: 1.5,
+                        pointRadius: 0,
+                        showLine: true,
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => 'Жертвы: ' + ctx.parsed.x.toFixed(2) + ', Хищники: ' + ctx.parsed.y.toFixed(2)
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: { display: true, text: 'Численность жертв' },
+                            type: 'linear',
+                            position: 'bottom'
+                        },
+                        y: {
+                            title: { display: true, text: 'Численность хищников' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Принудительное обновление фазового графика для пересчёта масштаба
+        if (phaseChartInstance) {
+            phaseChartInstance.update();
+        }
+    }
+
+    function bindSliders() {
+        const sliders = ['a_slider', 'b_slider', 'c_slider', 'd_slider'];
+        sliders.forEach(id => {
+            document.getElementById(id).addEventListener('input', function() {
+                updateModel();
+            });
+        });
+    }
+
+    window.onload = () => {
+        bindSliders();
+        updateModel();
+    };
+</script>
+</body>
+</html>
